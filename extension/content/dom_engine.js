@@ -1093,7 +1093,93 @@
     };
   }
 
-  async function resolveRefCoords({ ref, selector, query, scrollIntoView = true, padding = 0 } = {}) {
+  // Double/triple click must land on a real word: the middle of a paragraph's box is often blank
+  // (short last line, gap between lines), which selects nothing. Links are avoided, they would navigate.
+  // Returns viewport coordinates of the word nearest to the box centre, or null to keep the centre.
+  function findTextPoint(el, cx, cy, ox, oy) {
+    if (/^(INPUT|TEXTAREA|SELECT|CANVAS|IMG|VIDEO|IFRAME)$/.test(el.tagName)) return null;
+    const doc = el.ownerDocument;
+    const root = el.getRootNode?.()?.elementFromPoint ? el.getRootNode() : doc;
+    const distTo = (r) =>
+      Math.hypot(
+        Math.max(r.left + ox - cx, 0, cx - r.right - ox),
+        Math.max(r.top + oy - cy, 0, cy - r.bottom - oy)
+      );
+    const nearest = (range) => {
+      let best = null;
+      for (const r of range.getClientRects()) {
+        if (r.width < 1 || r.height < 1) continue;
+        const d = distTo(r);
+        if (!best || d < best.d) best = { d, r };
+      }
+      return best;
+    };
+
+    const range = doc.createRange();
+    const nodes = [];
+    const walker = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(), i = 0; n && i < 1500; n = walker.nextNode(), i++) {
+      if (!n.data.trim()) continue;
+      range.selectNodeContents(n);
+      const hit = nearest(range);
+      if (!hit) continue;
+      const link = n.parentElement?.closest("a[href], button, [role='button'], [role='link']");
+      nodes.push({ n, d: hit.d, inLink: Boolean(link && link !== el && el.contains(link)) });
+    }
+    nodes.sort((a, b) => a.inLink - b.inLink || a.d - b.d);
+
+    for (const { n } of nodes.slice(0, 5)) {
+      const words = [];
+      for (const m of n.data.slice(0, 20000).matchAll(/[\p{L}\p{M}\p{N}]+/gu)) {
+        range.setStart(n, m.index);
+        range.setEnd(n, m.index + m[0].length);
+        const w = nearest(range);
+        if (w) words.push(w);
+        if (words.length >= 1500) break;
+      }
+      words.sort((a, b) => a.d - b.d);
+      for (const { r } of words.slice(0, 12)) {
+        const x = r.left + r.width / 2;
+        const y = r.top + r.height / 2;
+        if (x + ox < 2 || y + oy < 2 || x + ox > window.innerWidth - 2 || y + oy > window.innerHeight - 2) continue;
+        const top = root.elementFromPoint(x, y);
+        if (top && (el.contains(top) || top.contains(el))) return [x + ox, y + oy];
+      }
+    }
+    return null;
+  }
+
+  // Text the user would copy with Ctrl+C right now. null = unknown (cross-origin frame, password field).
+  function getSelectedText() {
+    let doc = document;
+    let active = doc.activeElement;
+    while (active?.tagName === "IFRAME") {
+      let inner = null;
+      try {
+        inner = active.contentDocument;
+      } catch {
+        // cross-origin
+      }
+      if (!inner) return null;
+      doc = inner;
+      active = doc.activeElement;
+    }
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    if (active && /^(INPUT|TEXTAREA)$/.test(active.tagName)) {
+      if (active.type === "password") return null;
+      try {
+        if (typeof active.selectionStart === "number") {
+          return active.value.slice(active.selectionStart, active.selectionEnd);
+        }
+      } catch {
+        // this input type has no text selection
+      }
+      return null;
+    }
+    return String(doc.getSelection?.() || "");
+  }
+
+  async function resolveRefCoords({ ref, selector, query, scrollIntoView = true, padding = 0, aimAtText = false } = {}) {
     const el = resolveTargetElement({ ref, selector, query });
     if (!el) {
       const targetDesc = ref || selector || query || "target";
@@ -1124,13 +1210,22 @@
     const right = Math.min(window.innerWidth, Math.ceil(rect.right + pad));
     const bottom = Math.min(window.innerHeight, Math.ceil(rect.bottom + pad));
     const resolvedRef = getRef(el);
+    let center = clampCoord(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    if (aimAtText) {
+      try {
+        const point = findTextPoint(el, center[0], center[1], ox, oy);
+        if (point) center = clampCoord(point[0], point[1]);
+      } catch {
+        // keep the box centre
+      }
+    }
 
     return {
       ok: true,
       ref: resolvedRef,
       tag: el.tagName.toLowerCase(),
       label: getLabel(el) || el.tagName.toLowerCase(),
-      center: clampCoord(rect.left + rect.width / 2, rect.top + rect.height / 2),
+      center,
       rect: serializeRect(rect),
       clipRect: {
         x: left,
@@ -1927,6 +2022,11 @@
 
     if (msg.type === "DOM_FIND_IFRAME_RECT") {
       sendResponse(findIframeRect(msg));
+      return false;
+    }
+
+    if (msg.type === "DOM_SELECTED_TEXT") {
+      sendResponse({ ok: true, text: getSelectedText() });
       return false;
     }
 

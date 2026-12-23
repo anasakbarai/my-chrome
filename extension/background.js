@@ -1025,7 +1025,7 @@ function applyOffsetToResolved(resolved, frameId, offset) {
 
 async function resolveElementAcrossFrames(
   tabId,
-  { ref, selector, query, scrollIntoView = true, padding = 0 } = {}
+  { ref, selector, query, scrollIntoView = true, padding = 0, aimAtText = false } = {}
 ) {
   const { frameId: explicitFrameId, localRef } = parseScopedRef(ref);
 
@@ -1037,6 +1037,7 @@ async function resolveElementAcrossFrames(
       query,
       scrollIntoView,
       padding,
+      aimAtText,
     });
     if (!res || res.error) {
       return { error: res?.error || `Element "${ref}" not found in iframe f${explicitFrameId}.` };
@@ -1053,6 +1054,7 @@ async function resolveElementAcrossFrames(
     query,
     scrollIntoView,
     padding,
+    aimAtText,
   });
   if (topRes && !topRes.error) {
     return { ...topRes, frameId: 0, offsetResolved: true, localRef: topRes.ref };
@@ -1068,6 +1070,7 @@ async function resolveElementAcrossFrames(
         query,
         scrollIntoView,
         padding,
+        aimAtText,
       });
       if (subRes && !subRes.error) {
         const offset = await resolveFrameViewportOffset(tabId, cf.frameId, subRes.frameInfo || cf);
@@ -2917,6 +2920,22 @@ async function uploadFileOnTab(tabId, { files, filePath, ref, selector, query } 
   }
 }
 
+// Says which text is selected, so the AI never pastes stale clipboard text thinking a copy worked
+async function describeSelection(tabId, frameId, emptyNote) {
+  const res = await withTimeout(
+    sendFrameMessage(tabId, frameId || 0, { type: "DOM_SELECTED_TEXT" }),
+    700,
+    "selection"
+  ).catch(() => null);
+  if (typeof res?.text !== "string") return {};
+  if (!res.text.trim()) return { selectedText: "", note: emptyNote };
+  return res.text.length > 300
+    ? { selectedText: `${res.text.slice(0, 300)}…`, selectedLength: res.text.length }
+    : { selectedText: res.text };
+}
+
+const COPY_CHORD_RE = /^(control|ctrl|meta|cmd|command)\s*\+\s*[cx]$/i;
+
 async function runComputerAction(
   tabId,
   params,
@@ -3351,10 +3370,17 @@ async function runComputerAction(
 
     const hasCdp = await ensureDebugger(tabId);
     if (hasCdp) {
+      const copyInfo = COPY_CHORD_RE.test(String(text || "").trim())
+        ? await describeSelection(
+            tabId,
+            0,
+            "No text was selected, so this copied nothing useful; a paste may give old or empty text (ignore this in canvas apps like Google Sheets). Select with triple_click or double_click first, or read text with get_page_text."
+          )
+        : {};
       for (let i = 0; i < count; i++) {
         await cdpKeyChord(tabId, text, modifiers);
       }
-      return { ok: true, tabId, key: text, repeat: count };
+      return { ok: true, tabId, key: text, repeat: count, ...copyInfo };
     }
     for (let i = 0; i < count; i++) {
       await sendTabMessage(tabId, { type: "DOM_FALLBACK_ACTION", action: "key", text });
@@ -3474,6 +3500,7 @@ async function runComputerAction(
       selector,
       query,
       scrollIntoView: true,
+      aimAtText: action === "double_click" || action === "triple_click",
     });
     if (resolved?.error) throw new Error(resolved.error);
     [x, y] = resolved.center;
@@ -3555,7 +3582,18 @@ async function runComputerAction(
       clickCount: cfg.clickCount,
       modifiers,
     });
-    return { ok: true, tabId, action, x, y, ref: resolvedRef, ...(targetFrameId ? { frameId: targetFrameId } : {}) };
+    const selection =
+      cfg.clickCount > 1 ? await describeSelection(tabId, targetFrameId, "No text was selected at this point.") : {};
+    return {
+      ok: true,
+      tabId,
+      action,
+      x,
+      y,
+      ref: resolvedRef,
+      ...(targetFrameId ? { frameId: targetFrameId } : {}),
+      ...selection,
+    };
   }
 
   return await sendFrameMessage(tabId, targetFrameId, {

@@ -220,7 +220,7 @@ export const TOOLS = [
   {
     name: "computer",
     description:
-      "Mouse, keyboard, scroll, wait/wait_for, or cropped screenshot action on a tab (works on background tabs via CDP). Accepts 'ref', CSS 'selector', OR semantic 'query' directly! For 2+ steps, ALWAYS use batch_actions instead.",
+      "Mouse, keyboard, scroll, wait/wait_for, or cropped screenshot action on a tab (works on background tabs via CDP). Accepts 'ref', CSS 'selector', OR semantic 'query' directly! double_click selects a word, triple_click a whole paragraph; the result's selectedText says what got selected. To read page text use get_page_text, not copy/paste. For 2+ steps, ALWAYS use batch_actions instead.",
     inputSchema: {
       type: "object",
       properties: {
@@ -503,6 +503,7 @@ export const TOOLS = [
                   "left_click",
                   "right_click",
                   "double_click",
+                  "triple_click",
                   "hover",
                   "type",
                   "key",
