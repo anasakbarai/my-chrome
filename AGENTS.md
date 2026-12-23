@@ -54,7 +54,7 @@ The user copies the link from the extension's popup. Do not print it, store it, 
 - Opening a page: call `tabs_create` directly. No `tabs_context` before it, no `tabs_activate` after it.
 - Open and act in one call: `batch_actions` with `openUrl` and `actions`, targeting by `selector` or `query`.
 - Results already include the page's URL, title and changes, so no screenshot is needed to confirm a click.
-- One AI app controls Chrome at a time. A "busy: locked by" error means another one is using it.
+- Several AI apps can use Chrome at the same time. Open your own tab and pass its `tabId`, so you never act on another AI's page.
 
 More detail: [gemini/SKILL.md](gemini/SKILL.md). Never enter passwords or payment details for the user.
 

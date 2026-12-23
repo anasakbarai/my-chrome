@@ -33,6 +33,20 @@ const networkLogs = new Map(); // tabId -> Array
 const networkReqIndex = new Map(); // tabId -> Map<requestId, entry> (O(1) response lookup)
 const tabAgentLabels = new Map(); // tabId -> string
 const clientLastTabMap = new Map(); // clientId -> tabId
+const tabUsers = new Map(); // tabId -> { clientId, at } (which AI used the tab last)
+const TAB_IN_USE_MS = 5 * 60 * 1000;
+
+function rememberClientTab(clientId, tabId) {
+  if (!clientId) return;
+  clientLastTabMap.set(clientId, tabId);
+  tabUsers.set(tabId, { clientId, at: Date.now() });
+}
+
+// Several AIs may work at once: true when a different, still active AI is using this tab
+function isUsedByAnotherClient(tabId, clientId) {
+  const user = tabUsers.get(tabId);
+  return Boolean(user && user.clientId !== clientId && Date.now() - user.at < TAB_IN_USE_MS);
+}
 const tabLocks = new Map(); // tabId -> Promise chain
 const actionFeed = [];
 
@@ -619,6 +633,9 @@ async function connectWebSocketInner(force = false) {
 
     if (msg.type === "mcp_client_closed" && msg.clientId) {
       clientLastTabMap.delete(msg.clientId);
+      for (const [tid, user] of tabUsers.entries()) {
+        if (user.clientId === msg.clientId || user.clientId.startsWith(`${msg.clientId}:`)) tabUsers.delete(tid);
+      }
       if (activeRpcIds.size === 0 && overlayActiveTabs.size > 0) {
         scheduleOverlayFinish(OVERLAY_FINISH_IDLE_MS);
       }
@@ -2514,7 +2531,7 @@ async function resolveTargetTab(
         `Tab ${requestedTabId} is outside the current scope. Open Side Panel on that tab to share it or switch scope to "All Tabs".`
       );
     }
-    if (clientId) clientLastTabMap.set(clientId, tab.id);
+    rememberClientTab(clientId, tab.id);
     if (agentName) tabAgentLabels.set(tab.id, agentName);
     return tab;
   }
@@ -2529,6 +2546,7 @@ async function resolveTargetTab(
       !isRestrictedUrl(lastTab.url) &&
       !lastTab.discarded
     ) {
+      rememberClientTab(clientId, lastTab.id);
       if (agentName) tabAgentLabels.set(lastTab.id, agentName);
       return lastTab;
     }
@@ -2539,7 +2557,7 @@ async function resolveTargetTab(
   if (sidePanelPorts.size > 0 && sidePanelAutoSharedTabId) {
     const spTab = await chrome.tabs.get(sidePanelAutoSharedTabId).catch(() => null);
     if (spTab && !isRestrictedUrl(spTab.url) && !spTab.discarded) {
-      if (clientId) clientLastTabMap.set(clientId, spTab.id);
+      rememberClientTab(clientId, spTab.id);
       if (agentName) tabAgentLabels.set(spTab.id, agentName);
       return spTab;
     }
@@ -2547,13 +2565,16 @@ async function resolveTargetTab(
 
   // Prefer active non-restricted, non-discarded controllable tab
   const activeTab = await getActiveTabInCurrentWindow();
+  // Navigating must not take over the page another AI is working on: open a new tab instead
+  const mustOpenNew = autoCreate && activeTab && isUsedByAnotherClient(activeTab.id, clientId);
   if (
     activeTab &&
+    !mustOpenNew &&
     isTabControllable(activeTab, groupId) &&
     !isRestrictedUrl(activeTab.url) &&
     !activeTab.discarded
   ) {
-    if (clientId) clientLastTabMap.set(clientId, activeTab.id);
+    rememberClientTab(clientId, activeTab.id);
     if (agentName) tabAgentLabels.set(activeTab.id, agentName);
     return activeTab;
   }
@@ -2568,8 +2589,8 @@ async function resolveTargetTab(
   const candidate =
     allTabs.find((t) => isTabControllable(t, groupId) && !isRestrictedUrl(t.url) && !t.discarded) ||
     allTabs.find((t) => isTabControllable(t, groupId) && !isRestrictedUrl(t.url));
-  if (candidate) {
-    if (clientId) clientLastTabMap.set(clientId, candidate.id);
+  if (candidate && !mustOpenNew) {
+    rememberClientTab(clientId, candidate.id);
     if (agentName) tabAgentLabels.set(candidate.id, agentName);
     return candidate;
   }
@@ -2581,7 +2602,7 @@ async function resolveTargetTab(
   if (autoCreate) {
     const created = await chrome.tabs.create({ url: "about:blank", active: true });
     await addTabsToAgentGroup([created.id]);
-    if (clientId) clientLastTabMap.set(clientId, created.id);
+    rememberClientTab(clientId, created.id);
     if (agentName) tabAgentLabels.set(created.id, agentName);
     return created;
   }
@@ -3793,7 +3814,7 @@ async function handleRpcRequestInner(
       if (tabs.length === 0 && params.createIfEmpty) {
         const created = await chrome.tabs.create({ url: "about:blank", active: true });
         await addTabsToAgentGroup([created.id]);
-        if (clientId) clientLastTabMap.set(clientId, created.id);
+        rememberClientTab(clientId, created.id);
         tabs = [created];
       }
       const newGroupId = await getAgentGroupId();
@@ -3864,6 +3885,7 @@ async function handleRpcRequestInner(
       }
 
       if (clientId && createdIds.length > 0) {
+        for (const tid of createdIds) rememberClientTab(clientId, tid);
         clientLastTabMap.set(clientId, createdIds[0]);
       }
 
@@ -3925,7 +3947,7 @@ async function handleRpcRequestInner(
         await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
       }
       await chrome.tabs.update(tab.id, { active: true });
-      if (clientId) clientLastTabMap.set(clientId, tab.id);
+      rememberClientTab(clientId, tab.id);
       pushFeed({ tool: "tabs_activate", summary: `Focused tab ${tab.id}`, tabId: tab.id, ok: true });
       sendRpcResponse(id, true, { ok: true, tabId: tab.id });
       return;
@@ -3937,7 +3959,8 @@ async function handleRpcRequestInner(
         const groupId = await getAgentGroupId();
         if (groupId !== null) {
           const all = await chrome.tabs.query({ groupId });
-          toClose = all.map((t) => t.id);
+          // Leave tabs that another AI is using right now
+          toClose = all.map((t) => t.id).filter((tid) => !isUsedByAnotherClient(tid, clientId));
         }
       } else if (Array.isArray(params.tabIds)) {
         toClose = params.tabIds;
@@ -3977,7 +4000,7 @@ async function handleRpcRequestInner(
       });
       await addTabsToAgentGroup([created.id]);
       if (params.agentName) tabAgentLabels.set(created.id, params.agentName);
-      if (clientId) clientLastTabMap.set(clientId, created.id);
+      rememberClientTab(clientId, created.id);
       if (targetUrl !== "about:blank") {
         await waitForTabLoad(created.id, {
           timeoutMs: 8500,
@@ -4763,6 +4786,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   networkReqIndex.delete(tabId);
   tabAgentLabels.delete(tabId);
   if (sidePanelAutoSharedTabId === tabId) sidePanelAutoSharedTabId = null;
+  tabUsers.delete(tabId);
   for (const [cid, tid] of clientLastTabMap.entries()) {
     if (tid === tabId) clientLastTabMap.delete(cid);
   }

@@ -1,6 +1,6 @@
 {
   "name": "my-chrome",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "High-speed My Chrome helper and local/remote MCP bridge giving full browser control inside your real Chrome profile.",
   "type": "module",
   "private": true,

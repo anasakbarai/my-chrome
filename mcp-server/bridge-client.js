@@ -12,7 +12,6 @@ export class BridgeClient {
   constructor({ clientName } = {}) {
     this.token = getOrCreateToken();
     this.clientName = clientName || process.env.AGY_CLIENT_NAME || null;
-    this.idleTimer = null;
     this.heartbeatTimer = null;
     this.lastPongAt = 0;
     this.ws = null;
@@ -89,14 +88,7 @@ export class BridgeClient {
 
         ws.once("unexpected-response", (_req, res) => {
           clearTimeout(connectTimeout);
-          const owner = decodeURIComponent(res.headers["x-agy-lock-owner"] || "another tool");
-          reject(
-            new Error(
-              res.statusCode === 423
-                ? `Chrome extension is busy: locked by "${owner}". Only one tool can control Chrome at a time.`
-                : `Hub rejected connection (HTTP ${res.statusCode}).`
-            )
-          );
+          reject(new Error(`Hub rejected connection (HTTP ${res.statusCode}).`));
           try {
             ws.terminate();
           } catch {
@@ -229,18 +221,8 @@ export class BridgeClient {
     }
   }
 
-  // Release the single-owner lock quickly after inactivity (15s default) so local <-> remote tools hand off smoothly
-  touchIdle() {
-    clearTimeout(this.idleTimer);
-    const idleMs = Number(process.env.AGY_LOCK_IDLE_MS) || 15000;
-    this.idleTimer = setTimeout(() => {
-      if (this.pending.size === 0) this.close();
-      else this.touchIdle();
-    }, idleMs);
-    this.idleTimer.unref?.();
-  }
-
-  async call(tool, params = {}, timeoutMs) {
+  /** `session` keeps several AIs apart when they share this connection (remote tunnel). */
+  async call(tool, params = {}, timeoutMs, session) {
     const isRemote = this.clientName === "remote-tunnel";
     const defaultBudget = isRemote ? 17000 : 25000;
     const effectiveTimeout =
@@ -249,7 +231,7 @@ export class BridgeClient {
 
     // Fast pre-flight check when socket isn't open yet: if hub is already up and Chrome
     // is offline (closed / Profile Picker, not mid-reconnect), fail immediately (<100ms)
-    // without even acquiring a lock or waiting for WS handshakes!
+    // without waiting for WS handshakes!
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
       const h = await this.checkHealth(300);
       if (h?.ok && !h.extensionConnected && !h.extensionReconnecting) {
@@ -270,8 +252,6 @@ export class BridgeClient {
       this.close();
       ws = await this.connect();
     }
-    this.touchIdle();
-
     const sendOnSocket = (sock) => {
       const remaining = overallDeadline - Date.now();
       if (remaining <= 150) {
@@ -286,6 +266,7 @@ export class BridgeClient {
         tool,
         params,
         timeoutMs: rpcBudget,
+        ...(session ? { session } : {}),
       });
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
@@ -325,8 +306,6 @@ export class BridgeClient {
 
   close() {
     this.stopHeartbeat();
-    clearTimeout(this.idleTimer);
-    this.idleTimer = null;
     if (this.ws) {
       try {
         this.ws.close();

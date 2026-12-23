@@ -117,8 +117,11 @@ export async function startHttpMcpServer(options = {}) {
   const token = options.token || getOrCreateTunnelToken();
 
   // Fixed name: remote callers can't spoof the local tool's identity.
-  // No pre-warm: connecting would grab the single-owner lock before anyone uses it.
   const bridge = new BridgeClient({ clientName: "remote-tunnel" });
+  const bridgeForSession = (sessionId) => ({
+    clientName: bridge.clientName,
+    call: (tool, params, timeoutMs) => bridge.call(tool, params, timeoutMs, sessionId),
+  });
 
   /** @type {Map<string, { server: import("@modelcontextprotocol/sdk/server/index.js").Server, transport: StreamableHTTPServerTransport }>} */
   const streamableSessions = new Map();
@@ -255,9 +258,10 @@ export async function startHttpMcpServer(options = {}) {
 
           if (isInitializeBody(body)) {
             delete req.headers["mcp-session-id"];
-            const server = createMcpServer(bridge);
+            const newId = crypto.randomUUID();
+            const server = createMcpServer(bridgeForSession(newId));
             const transport = new StreamableHTTPServerTransport({
-              sessionIdGenerator: () => crypto.randomUUID(),
+              sessionIdGenerator: () => newId,
               enableJsonResponse: true,
               keepAliveMs: 8000,
               onsessioninitialized: (newSessionId) => {
@@ -342,7 +346,7 @@ export async function startHttpMcpServer(options = {}) {
           ? `${tokenPrefix}/messages`
           : `/messages${url.searchParams.get("token") ? `?token=${encodeURIComponent(url.searchParams.get("token"))}` : ""}`;
 
-        const server = createMcpServer(bridge);
+        const server = createMcpServer(bridgeForSession(crypto.randomUUID()));
         const transport = new SSEServerTransport(messagesEndpoint, res);
         sseSessions.set(transport.sessionId, { server, transport });
 

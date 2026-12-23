@@ -29,7 +29,7 @@ Load the `extension` folder in Chrome as described above, then check everything 
 
 - Open pages, click, type, fill forms, upload files, read pages and take screenshots in your real Chrome
 - Do several steps in one command, so the AI spends less time waiting
-- Work in several tabs at once
+- Work in several tabs at once, and let several AI apps use Chrome at the same time
 - Show a live cursor and a **Stop** button on the page while the AI is working
 - Turn everything on or off with one switch in the toolbar popup
 

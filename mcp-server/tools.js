@@ -748,7 +748,6 @@ export function createMcpServer(bridge) {
     const { name, arguments: args } = request.params;
     try {
       if (!bridge.clientName) {
-        // Lock identity = MCP client name (all processes of the same tool share the lock)
         const info = server.getClientVersion?.();
         bridge.clientName = `local:${info?.name || "unknown"}`;
       }

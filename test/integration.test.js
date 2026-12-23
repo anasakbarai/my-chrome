@@ -239,9 +239,9 @@ async function main() {
     const health2 = await waitForHealth(TEST_PORT);
     assert.equal(health2.extensionConnected, true);
 
-    // 5. Spawn TWO concurrent real MCP stdio servers of the same tool (sharing the single-owner lock)
+    // 5. Spawn TWO concurrent real MCP stdio servers from two different AI apps (both must work at the same time)
     const client1 = new Client({ name: "antigravity-app", version: "1.1.0" });
-    const client2 = new Client({ name: "antigravity-app", version: "1.1.0" });
+    const client2 = new Client({ name: "another-ai-app", version: "1.1.0" });
 
     const transport1 = new StdioClientTransport({
       command: process.execPath,
@@ -309,10 +309,14 @@ async function main() {
     await Promise.all([client1.close(), client2.close()]);
     extWs.close();
   } finally {
-    await fetch(`http://127.0.0.1:${TEST_PORT}/shutdown`, {
-      method: "POST",
-      headers: { "x-agy-token": token },
-    }).catch(() => {});
+    // An MCP helper may have started a spare hub that takes over the port once the first one stops
+    for (let i = 0; i < 4; i++) {
+      await fetch(`http://127.0.0.1:${TEST_PORT}/shutdown`, {
+        method: "POST",
+        headers: { "x-agy-token": token },
+      }).catch(() => {});
+      await new Promise((r) => setTimeout(r, 400));
+    }
     hubProc.kill();
   }
 

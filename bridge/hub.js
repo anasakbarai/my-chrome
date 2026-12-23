@@ -570,58 +570,6 @@ function makeExtensionTempDisconnectedError() {
 /** @type {Set<import("ws").WebSocket & { clientId: string }>} */
 const mcpClients = new Set();
 
-// ---------------------------------------------------------------------------
-// Single-owner lock: only ONE MCP tool (e.g. Antigravity) may drive Chrome at a
-// time. Several processes of the SAME tool share the lock (same client name);
-// any other tool is rejected until the owner fully disconnects.
-// ---------------------------------------------------------------------------
-let lockOwner = null; // client name string
-let lockSince = 0;
-let lastLockActivityAt = 0;
-const LOCK_IDLE_STEAL_MS = 10000; // allow clean handoff when owner has 0 pending RPCs & >=10s idle
-
-function activeOwnerClients() {
-  let n = 0;
-  for (const c of mcpClients) if (c.clientName === lockOwner && c.readyState <= 1) n++;
-  return n;
-}
-
-function tryAcquireLock(name) {
-  if (lockOwner && lockOwner !== name && activeOwnerClients() > 0) {
-    const idleFor = lastLockActivityAt ? Date.now() - lastLockActivityAt : Date.now() - lockSince;
-    if (pendingRequests.size === 0 && idleFor >= LOCK_IDLE_STEAL_MS) {
-      for (const c of [...mcpClients]) {
-        if (c.clientName === lockOwner) {
-          try {
-            c.close(1000, "idle-lock-handoff");
-          } catch {
-            // ignore
-          }
-          mcpClients.delete(c);
-        }
-      }
-      console.error(`[my-chrome-hub] Idle lock handed off from "${lockOwner}" (${idleFor}ms idle) -> "${name}"`);
-    } else {
-      return false;
-    }
-  }
-  if (lockOwner !== name) {
-    lockOwner = name;
-    lockSince = Date.now();
-    lastLockActivityAt = Date.now();
-    console.error(`[my-chrome-hub] Lock acquired by "${name}"`);
-  }
-  return true;
-}
-
-function maybeReleaseLock() {
-  if (lockOwner && activeOwnerClients() === 0) {
-    console.error(`[my-chrome-hub] Lock released by "${lockOwner}"`);
-    lockOwner = null;
-    lockSince = 0;
-  }
-}
-
 // Pin the Chrome extension: first extension ID that connects is remembered;
 // any other extension (malicious or not) is refused.
 const ALLOWED_EXT_FILE = path.join(STATE_DIR, "allowed-extension.json");
@@ -810,8 +758,6 @@ const server = http.createServer((req, res) => {
         lastExtensionDisconnectedAt,
         extensionMeta,
         mcpClients: mcpClients.size,
-        lockOwner,
-        lockSince,
         pendingRequests: pendingRequests.size,
         uptimeMs: Date.now() - startedAt,
         remote: {
@@ -922,17 +868,6 @@ server.on("upgrade", (req, socket, head) => {
       return;
     }
     const clientName = String(req.headers["x-agy-client"] || "unknown").slice(0, 80);
-    if (!tryAcquireLock(clientName)) {
-      const body = JSON.stringify({
-        ok: false,
-        error: `Chrome extension is locked by another tool ("${lockOwner}"). Close it first.`,
-      });
-      socket.write(
-        `HTTP/1.1 423 Locked\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nX-Agy-Lock-Owner: ${encodeURIComponent(lockOwner)}\r\n\r\n${body}`
-      );
-      socket.destroy();
-      return;
-    }
     req.agyClientName = clientName;
   } else {
     socket.write("HTTP/1.1 400 Bad Request\r\n\r\n");
@@ -1115,19 +1050,7 @@ function attachMcpClient(ws) {
       return;
     }
 
-    // Defence in depth: only the lock owner may run tools
-    if (lockOwner && ws.clientName !== lockOwner) {
-      safeSend(ws, {
-        type: "rpc_response",
-        id: msg.id,
-        ok: false,
-        error: `Chrome extension is locked by another tool ("${lockOwner}").`,
-      });
-      return;
-    }
-
     const rpcStartedAt = Date.now();
-    lastLockActivityAt = rpcStartedAt;
 
     // Fail-fast offline check BEFORE dispatching:
     // - If Chrome is closed or sitting on Profile Picker (never connected or disconnected >6s ago),
@@ -1272,7 +1195,8 @@ function attachMcpClient(ws) {
     const sent = safeSend(targetExtWs, {
       type: "rpc_request",
       id: hubReqId,
-      clientId: ws.clientId,
+      // Remote AIs share one socket, so each of their sessions gets its own identity (own current tab)
+      clientId: msg.session ? `${ws.clientId}:${msg.session}` : ws.clientId,
       tool: msg.tool,
       params: msg.params || {},
       timeoutMs: extTimeoutMs,
@@ -1302,7 +1226,6 @@ function attachMcpClient(ws) {
 
   ws.on("close", () => {
     mcpClients.delete(ws);
-    maybeReleaseLock();
     for (const [hubReqId, entry] of pendingRequests.entries()) {
       if (entry.clientWs === ws) {
         clearTimeout(entry.timer);

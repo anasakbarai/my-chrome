@@ -242,10 +242,14 @@ async function main() {
     await client.close();
     console.log("\nALL RELIABILITY TESTS PASSED.");
   } finally {
-    await fetch(`http://127.0.0.1:${TEST_PORT}/shutdown`, {
-      method: "POST",
-      headers: { "x-agy-token": token },
-    }).catch(() => {});
+    // An MCP helper may have started a spare hub that takes over the port once the first one stops
+    for (let i = 0; i < 4; i++) {
+      await fetch(`http://127.0.0.1:${TEST_PORT}/shutdown`, {
+        method: "POST",
+        headers: { "x-agy-token": token },
+      }).catch(() => {});
+      await new Promise((r) => setTimeout(r, 400));
+    }
     hubProc.kill();
   }
 }
