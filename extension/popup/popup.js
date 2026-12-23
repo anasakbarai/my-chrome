@@ -52,7 +52,7 @@ function render(state) {
   if (!state.hubReachable) {
     app.dataset.state = "starting";
     statusSub.textContent = "Bridge offline (18923)";
-    mcpUrlText.textContent = "Run: npm run setup";
+    mcpUrlText.textContent = "Run: node scripts/setup.js";
     copyBtn.disabled = true;
     return;
   }

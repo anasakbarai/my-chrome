@@ -18,7 +18,7 @@ export function getTunnelConfig() {
   const defaults = {
     serveoSubdomain: process.env.AGY_SERVEO_SUBDOMAIN || "",
     autoStart: true,
-    // "local" = nothing is exposed to the internet. A public tunnel is opt-in (popup or `npm run remote`).
+    // "local" = nothing is exposed to the internet. A public tunnel is opt-in (popup or scripts/remote.js).
     provider: "local",
   };
   try {

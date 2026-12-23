@@ -1,7 +1,7 @@
 // Checks the whole installation and says what to do about each problem.
 import fs from "node:fs";
 import path from "node:path";
-import { STATE_DIR } from "../bridge/config.js";
+import { HUB_HOST, HUB_PORT, STATE_DIR } from "../bridge/config.js";
 import {
   GEMINI_MCP_CONFIG, HOST_NAME, MCP_ENTRY, ROOT, computeExtensionId, extensionDir, hubHealth, pinnedExtensionId, readJson, startupVbsPath,
 } from "./lib.js";
@@ -16,10 +16,10 @@ const bad = (text, fix) => {
 
 fs.existsSync(path.join(ROOT, "node_modules", "ws"))
   ? ok("Dependencies installed")
-  : bad("Dependencies missing", "npm run setup");
+  : bad("Dependencies missing", "node scripts/setup.js");
 
 const health = await hubHealth(1500);
-health ? ok("Bridge is running") : bad("Bridge is not running", "npm run setup");
+health ? ok("Bridge is running") : bad("Bridge is not running", "node scripts/setup.js");
 
 const want = JSON.parse(fs.readFileSync(path.join(ROOT, "extension", "manifest.json"), "utf8")).version;
 if (health?.extensionConnected) {
@@ -30,30 +30,40 @@ if (health?.extensionConnected) {
 } else if (health) {
   const pinned = pinnedExtensionId();
   pinned && pinned !== computeExtensionId()
-    ? bad("The bridge is locked to an extension from another folder", "npm run setup -- --repin")
+    ? bad("The bridge is locked to an extension from another folder", "node scripts/setup.js --repin")
     : bad("Chrome extension is not connected", `Open Chrome, go to chrome://extensions, Developer mode, Load unpacked: ${extensionDir()} - and switch My Chrome ON in its popup`);
 }
 
 if (process.platform === "win32") {
   fs.existsSync(path.join(STATE_DIR, `${HOST_NAME}.json`))
     ? ok("Extension can start the bridge by itself")
-    : bad("Bridge launcher missing", "npm run setup");
-  fs.existsSync(startupVbsPath()) ? ok("Starts with Windows") : info("Does not start with Windows (optional: npm run install-startup)");
+    : bad("Bridge launcher missing", "node scripts/setup.js");
+  fs.existsSync(startupVbsPath()) ? ok("Starts with Windows") : info("Does not start with Windows (optional: node scripts/install-startup.js)");
 }
 
 try {
   const entry = readJson(GEMINI_MCP_CONFIG)?.mcpServers?.["antigravity-chrome"]?.args?.[0];
-  if (!entry) info("Gemini / Antigravity not set up (optional: npm run install-antigravity)");
+  if (!entry) info("Gemini / Antigravity not set up (optional: node scripts/install-antigravity.js)");
   else if (path.resolve(entry).toLowerCase() === MCP_ENTRY.toLowerCase()) ok("Gemini / Antigravity set up");
-  else bad(`Gemini / Antigravity points to another folder: ${entry}`, "npm run install-antigravity");
+  else bad(`Gemini / Antigravity points to another folder: ${entry}`, "node scripts/install-antigravity.js");
 } catch (err) {
-  bad(err.message, "Repair that file, then run npm run install-antigravity");
+  bad(err.message, "Repair that file, then run node scripts/install-antigravity.js");
 }
 
 if (health) {
-  health.remote?.running
-    ? info(`Remote access is ON through ${health.remote.provider}. Anyone with the link can control this Chrome.`)
-    : ok("Remote access is off (this computer only)");
+  const { remote } = await fetch(`http://${HUB_HOST}:${HUB_PORT}/remote/status`, { signal: AbortSignal.timeout(3000) })
+    .then((r) => r.json())
+    .catch(() => ({ remote: health.remote }));
+  if (remote.status === "live") {
+    const answers = await fetch(remote.healthUrl, { signal: AbortSignal.timeout(8000) }).then((r) => r.ok, () => false);
+    answers
+      ? ok(`Remote access is ON through ${remote.provider}. Anyone with the link can control this Chrome`)
+      : bad(`Remote access is on, but its ${remote.provider} link does not answer`, "A new address can take about 10 minutes. Then run this check again");
+  } else if (remote.status === "error" || remote.status === "starting") {
+    bad(`Remote access through ${remote.provider} is not working: ${remote.error || "still starting"}`, `Fix that, then: node scripts/remote.js ${remote.provider}   (or turn it off: node scripts/remote.js local)`);
+  } else {
+    ok("Remote access is off (this computer only). To use cloud AIs, see Part 2 in AGENTS.md");
+  }
 }
 
 console.log(problems ? `\n${problems} thing(s) to fix.` : "\nEverything is ready.");

@@ -87,21 +87,27 @@ async function disableTailscaleFunnel() {
 async function startTailscaleFunnel(tunnelToken) {
   const bin = resolveTailscaleBin();
   const st = await runCommandQuick(bin, ["status", "--json"], 6000);
-  if (!st.ok) {
-    return {
-      ok: false,
-      error: (st.stderr || st.stdout || "Tailscale is not running or not installed").trim().slice(0, 140),
-    };
+  if (/ENOENT/.test(st.stderr)) {
+    return { ok: false, error: "Tailscale is not installed. Run: winget install --id Tailscale.Tailscale -e" };
   }
   let parsed;
   try {
     parsed = JSON.parse(st.stdout);
   } catch {
-    return { ok: false, error: "Could not parse Tailscale status" };
+    return {
+      ok: false,
+      error: (st.stderr || st.stdout || "Tailscale is not running").trim().slice(0, 140),
+    };
   }
   const backendState = parsed?.BackendState || "";
   if (backendState !== "Running") {
-    return { ok: false, error: `Tailscale not signed in (${backendState || "offline"})` };
+    return {
+      ok: false,
+      error:
+        backendState === "Stopped"
+          ? "Tailscale is switched off. Click its icon near the clock and choose Connect."
+          : `Tailscale is not signed in (${backendState || "offline"}). Click its icon near the clock and choose Log in.`,
+    };
   }
   const dnsName = String(parsed?.Self?.DNSName || "").replace(/\.$/, "");
   if (!dnsName) {
@@ -114,8 +120,9 @@ async function startTailscaleFunnel(tunnelToken) {
     12000
   );
   if (!fn.ok) {
+    // First use: the CLI prints the approval link and then waits, so it ends in our timeout
     const msg = (fn.stderr || fn.stdout || "Tailscale Funnel failed").trim();
-    const urlMatch = msg.match(/https:\/\/login\.tailscale\.com\/\S+/i);
+    const urlMatch = `${fn.stdout}\n${fn.stderr}`.match(/https:\/\/login\.tailscale\.com\/\S+/i);
     return {
       ok: false,
       error: urlMatch ? `Enable Funnel: ${urlMatch[0]}` : msg.slice(0, 160),

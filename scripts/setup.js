@@ -42,7 +42,7 @@ if (isWindows) {
   }
 } else {
   step("Note");
-  console.log("Auto-start is Windows-only for now. On macOS/Linux run `npm run hub` yourself (untested).");
+  console.log("Auto-start is Windows-only for now. On macOS/Linux run `node bridge/hub.js` yourself (untested).");
 }
 
 const useAntigravity = clientArg ? clientArg === "antigravity" : fs.existsSync(path.join(os.homedir(), ".gemini"));
@@ -59,7 +59,7 @@ if (pinned && pinned !== id) {
     console.log(`\nForgot the previously allowed extension (${pinned}).`);
   } else {
     console.log(`\n! The bridge only accepts extension ${pinned}, but this folder's extension is ${id}.`);
-    console.log("! If you moved or re-downloaded this project, run: npm run setup -- --repin");
+    console.log("! If you moved or re-downloaded this project, run: node scripts/setup.js --repin");
   }
 }
 
@@ -76,7 +76,7 @@ if (await hubHealth()) {
     up = await hubHealth(400);
   }
   if (!up) {
-    console.error("The bridge did not start. Run `npm run hub` to see the error.");
+    console.error("The bridge did not start. Run `node bridge/hub.js` to see the error.");
     process.exit(1);
   }
   console.log("Running on 127.0.0.1 (this computer only).");
@@ -84,7 +84,7 @@ if (await hubHealth()) {
 
 console.log(`
 ============================================================
- ONE STEP LEFT - a person must do this in Chrome
+ NOT FINISHED YET - a person must do this in Chrome
 ============================================================
  1. Open   chrome://extensions
  2. Turn on "Developer mode" (top right)
@@ -92,7 +92,10 @@ console.log(`
 
     ${extensionDir()}
 
- 4. Then run:  npm run doctor
+ 4. Then run:  node scripts/doctor.js
+
+ PART 2, for AIs that run in the cloud (claude.ai, Gemini, phone):
+   node scripts/remote.js tailscale     (steps in AGENTS.md, Part 2)
 
  Other AI apps (MCP server command):
    Claude Code:  claude mcp add --scope user my-chrome -- node "${MCP_ENTRY}"
