@@ -1,0 +1,35 @@
+{
+  "name": "my-chrome",
+  "version": "1.3.0",
+  "description": "High-speed My Chrome helper and local/remote MCP bridge giving full browser control inside your real Chrome profile.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "setup": "node scripts/setup.js",
+    "doctor": "node scripts/doctor.js",
+    "remote": "node scripts/remote.js",
+    "uninstall-bridge": "node scripts/uninstall.js",
+    "generate-icons": "node scripts/generate-icons.js",
+    "hub": "node bridge/hub.js",
+    "mcp": "node mcp-server/index.js",
+    "mcp:http": "node mcp-server/http-server.js",
+    "tunnel": "node scripts/tunnel.js",
+    "install-startup": "node scripts/install-startup.js",
+    "install-native-host": "node scripts/install-native-host.js",
+    "test": "node test/integration.test.js",
+    "test:reliability": "node test/reliability.test.js",
+    "install-antigravity": "node scripts/install-antigravity.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "ws": "^8.18.0"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anasakbarai/my-chrome.git"
+  }
+}

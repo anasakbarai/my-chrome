@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>My Chrome</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="panel" id="app" data-state="off">
+      <div class="header">
+        <div class="brand">
+          <img class="logo" src="../icons/my-chrome-logo.svg" width="22" height="22" alt="My Chrome" />
+          <div class="brand-text">
+            <span class="name">My Chrome</span>
+            <span class="sub" id="statusSub">Off · Blocked</span>
+          </div>
+        </div>
+
+        <label class="switch" aria-label="Toggle My Chrome">
+          <input type="checkbox" id="powerToggle" />
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="body hidden" id="remoteBox">
+        <div class="row">
+          <span class="label">Tunnel</span>
+          <div class="seg">
+            <button class="seg-btn" id="provLocal" type="button">Local</button>
+            <button class="seg-btn" id="provTailscale" type="button">Tailscale</button>
+            <button class="seg-btn" id="provCloudflare" type="button">CF</button>
+            <button class="seg-btn" id="provServeo" type="button">Serveo</button>
+          </div>
+        </div>
+
+        <div class="link-row">
+          <span class="link-text" id="mcpUrlText">Starting tunnel...</span>
+          <button class="copy-btn" id="copyBtn" type="button" disabled>Copy</button>
+        </div>
+
+        <div class="tab-row">
+          <span class="label">Active tab</span>
+          <span class="tab-name" id="activeTabText">—</span>
+        </div>
+      </div>
+    </div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

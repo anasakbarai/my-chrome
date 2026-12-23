@@ -1,0 +1,16 @@
+node_modules/
+bin/
+tmp-screenshots/
+backup*/
+*.log
+*.bak
+.env*
+.claude/
+.vscode/
+.idea/
+
+# Never commit local secrets (they normally live in ~/.gemini/agy-chrome-bridge)
+secret.json
+tunnel-*.json
+allowed-extension.json
+serveo_ed25519*

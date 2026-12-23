@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>My Chrome</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <div class="app">
+      <!-- Header -->
+      <header class="header">
+        <div class="brand">
+          <img class="brand-logo" src="../icons/icon128.png" alt="My Chrome" />
+          <div>
+            <h1>My Chrome</h1>
+            <div id="statusBadge" class="status-badge waiting">
+              <span class="dot"></span>
+              <span id="statusText">Connecting…</span>
+            </div>
+          </div>
+        </div>
+        <button id="pauseBtn" class="btn btn-secondary" type="button">Pause</button>
+      </header>
+
+      <!-- Active Tab Share Card -->
+      <section class="card">
+        <div class="card-label">Current Browser Tab</div>
+        <div class="active-tab-row">
+          <img id="activeFavicon" class="favicon hidden" alt="" />
+          <div class="tab-meta">
+            <div id="activeTitle" class="tab-title">No active tab</div>
+            <div id="activeUrl" class="tab-url">—</div>
+          </div>
+          <button id="shareBtn" class="btn btn-primary" type="button">Share Tab</button>
+        </div>
+      </section>
+
+      <!-- Control Scope -->
+      <section class="card">
+        <div class="card-row">
+          <div>
+            <div class="card-label">Control Scope</div>
+            <div id="scopeHint" class="hint">Full seamless access + My Chrome tab group</div>
+          </div>
+          <div class="segmented" role="group" aria-label="Control scope">
+            <button id="scopeAllBtn" class="seg-btn active" type="button">All Tabs</button>
+            <button id="scopeSmartBtn" class="seg-btn" type="button">Group Only</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Agent & Shared Tabs -->
+      <section class="card">
+        <div class="section-header">
+          <span class="card-label">Agent &amp; Shared Tabs (<span id="managedCount">0</span>)</span>
+          <button id="closeAgentTabsBtn" class="link-btn danger" type="button">Close Agent Tabs</button>
+        </div>
+        <div id="managedTabsList" class="tabs-list">
+          <div class="empty-state">No active agent tabs yet. Ask My Chrome to browse!</div>
+        </div>
+      </section>
+
+      <!-- Live Action Feed -->
+      <section class="card feed-card">
+        <div class="section-header">
+          <span class="card-label">Live Action Feed</span>
+          <button id="clearFeedBtn" class="link-btn" type="button">Clear</button>
+        </div>
+        <div id="feedList" class="feed-list">
+          <div class="empty-state">Waiting for actions…</div>
+        </div>
+      </section>
+
+      <!-- Settings Drawer -->
+      <details class="card settings-card">
+        <summary class="settings-summary">Settings &amp; Speed</summary>
+        <div class="settings-body">
+          <label class="toggle-row">
+            <span>Auto-share active tab when panel opens</span>
+            <input id="optAutoShare" type="checkbox" checked />
+          </label>
+          <label class="toggle-row">
+            <span>Trusted CDP &amp; background parallel tabs</span>
+            <input id="optCdp" type="checkbox" checked />
+          </label>
+          <label class="toggle-row">
+            <span>Show My Chrome cursor &amp; live border</span>
+            <input id="optOverlay" type="checkbox" checked />
+          </label>
+          <div class="setting-row">
+            <span>Cursor speed</span>
+            <select id="optCursorSpeed">
+              <option value="turbo">Turbo (Float-speed default)</option>
+              <option value="fast">Fast</option>
+              <option value="instant">Instant (0ms)</option>
+              <option value="normal">Normal</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <span>Bridge port</span>
+            <div class="port-group">
+              <input id="optPort" type="number" min="1024" max="65535" value="18923" />
+              <button id="reconnectBtn" class="btn btn-secondary btn-sm" type="button">Reconnect</button>
+              <button id="reloadExtBtn" class="btn btn-secondary btn-sm" type="button" title="Reload extension">Reload</button>
+            </div>
+          </div>
+        </div>
+      </details>
+    </div>
+
+    <script src="sidepanel.js"></script>
+  </body>
+</html>
