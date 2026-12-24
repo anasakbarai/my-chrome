@@ -80,7 +80,7 @@ Tailscale gives this computer a permanent private address. It is free for person
    node scripts/doctor.js
    ```
 
-Good to know: the computer must be on, awake and signed in to Windows, with Chrome open. Remote access comes back by itself after a restart. Turn it off with `node scripts/remote.js local`.
+Good to know: the computer must be on, awake and signed in to Windows, with Chrome open and a stable internet connection. Ask the user to keep a laptop on its charger and set Windows Settings, System, Power, **Sleep** to **Never** while plugged in; a sleeping computer cannot be reached. Remote access comes back by itself after a restart. Turn it off with `node scripts/remote.js local`.
 
 Without a Tailscale account, there is a temporary address that changes at every start: `winget install --id Cloudflare.cloudflared -e`, open a new terminal, then `node scripts/remote.js cloudflare`.
 
@@ -112,5 +112,7 @@ More detail: [gemini/SKILL.md](gemini/SKILL.md). Never enter passwords or paymen
 | "Tailscale is not signed in" or "switched off" | The user clicks the Tailscale icon near the clock and chooses Log in or Connect |
 | "Remote access is NOT on yet" with a link | The user opens the link and allows Funnel, then run the command again |
 | Remote access is ON, but the cloud AI cannot connect | A new address can take about 10 minutes. Then check the computer is awake, Chrome is open, and the whole link was pasted |
+| "The link is slow or drops out", or a cloud AI connects but shows no tools | The internet connection of this computer. Restart the router or try a phone hotspot, then `node scripts/doctor.js` |
+| "The page has not started to load yet" | Slow internet or a slow site: `wait`, then try again |
 | Update to the newest version | `git pull`, `npm.cmd ci`, restart Windows, reload the extension |
 | Remove everything | `node scripts/uninstall.js`, then remove the extension in Chrome |

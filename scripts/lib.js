@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
+import dns from "node:dns/promises";
 import fs from "node:fs";
+import https from "node:https";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -47,6 +49,56 @@ export function pinnedExtensionId() {
     return null;
   }
 }
+
+/**
+ * Opens the remote link the way a cloud AI does, several times. On this computer a *.ts.net name leads straight to
+ * the local Tailscale and never touches the internet, so its public address is looked up at public DNS servers.
+ */
+export async function probePublicLink(healthUrl, tries = 5, timeoutMs = 12000) {
+  const url = new URL(healthUrl);
+  let host = url.hostname;
+  if (host.endsWith(".ts.net")) {
+    const resolver = new dns.Resolver({ timeout: 2500, tries: 2 });
+    resolver.setServers(["8.8.8.8", "1.1.1.1"]);
+    try {
+      [host] = await resolver.resolve4(url.hostname);
+    } catch {
+      return { tries, answered: 0, seconds: null };
+    }
+  }
+  const once = (delay) =>
+    new Promise((resolve) => {
+      setTimeout(() => {
+        const started = Date.now();
+        const finish = (good) => {
+          clearTimeout(timer);
+          resolve(good ? (Date.now() - started) / 1000 : null);
+        };
+        const req = https.get(
+          { host, port: url.port || 443, path: url.pathname, servername: url.hostname, headers: { host: url.host }, agent: false },
+          (res) => {
+            res.resume();
+            res.on("end", () => finish(res.statusCode === 200));
+          }
+        );
+        req.on("error", () => finish(false));
+        const timer = setTimeout(() => {
+          finish(false);
+          req.destroy();
+        }, timeoutMs);
+      }, delay);
+    });
+  const times = (await Promise.all(Array.from({ length: tries }, (_, i) => once(i * 600))))
+    .filter((s) => s !== null)
+    .sort((a, b) => a - b);
+  return { tries, answered: times.length, seconds: times.length ? times[Math.floor(times.length / 2)] : null };
+}
+
+export const isWeakLink = (p) => p.answered < p.tries || p.seconds > 4;
+export const describeWeakLink = (p) =>
+  `The link is slow or drops out from the internet (${p.answered} of ${p.tries} tries answered, about ${p.seconds.toFixed(1)}s each)`;
+export const WEAK_LINK_FIX =
+  "Usually this computer's internet connection: restart the router or try another network, and keep the computer awake. Then check again: node scripts/doctor.js";
 
 export async function hubHealth(timeoutMs = 800) {
   try {

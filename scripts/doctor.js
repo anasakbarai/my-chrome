@@ -3,7 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { HUB_HOST, HUB_PORT, STATE_DIR } from "../bridge/config.js";
 import {
-  GEMINI_MCP_CONFIG, HOST_NAME, MCP_ENTRY, ROOT, computeExtensionId, extensionDir, hubHealth, pinnedExtensionId, readJson, startupVbsPath,
+  GEMINI_MCP_CONFIG, HOST_NAME, MCP_ENTRY, ROOT, WEAK_LINK_FIX, computeExtensionId, describeWeakLink, extensionDir, hubHealth,
+  isWeakLink, pinnedExtensionId, probePublicLink, readJson, startupVbsPath,
 } from "./lib.js";
 
 let problems = 0;
@@ -55,10 +56,17 @@ if (health) {
     .then((r) => r.json())
     .catch(() => ({ remote: health.remote }));
   if (remote.status === "live") {
-    const answers = await fetch(remote.healthUrl, { signal: AbortSignal.timeout(8000) }).then((r) => r.ok, () => false);
-    answers
-      ? ok(`Remote access is ON through ${remote.provider}. Anyone with the link can control this Chrome`)
-      : bad(`Remote access is on, but its ${remote.provider} link does not answer`, "A new address can take about 10 minutes. Then run this check again");
+    const link = await probePublicLink(remote.healthUrl);
+    if (!link.answered) {
+      bad(
+        `Remote access is on, but its ${remote.provider} link does not answer from the internet`,
+        "Check this computer's internet. A new address can take about 10 minutes. Then run this check again"
+      );
+    } else if (isWeakLink(link)) {
+      bad(describeWeakLink(link), WEAK_LINK_FIX);
+    } else {
+      ok(`Remote access is ON through ${remote.provider} and answers from the internet. Anyone with the link can control this Chrome`);
+    }
   } else if (remote.status === "error" || remote.status === "starting") {
     bad(`Remote access through ${remote.provider} is not working: ${remote.error || "still starting"}`, `Fix that, then: node scripts/remote.js ${remote.provider}   (or turn it off: node scripts/remote.js local)`);
   } else {

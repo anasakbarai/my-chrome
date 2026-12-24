@@ -260,13 +260,25 @@ if (chrome.tabGroups?.onRemoved) {
   });
 }
 
-async function addTabsToAgentGroup(tabIds) {
+// One at a time: two AIs opening their first tab at the same moment would otherwise each create a group
+let agentGroupQueue = Promise.resolve();
+function addTabsToAgentGroup(tabIds) {
+  agentGroupQueue = agentGroupQueue.then(() => groupAgentTabs(tabIds));
+  return agentGroupQueue;
+}
+
+async function groupAgentTabs(tabIds) {
   if (!tabIds || tabIds.length === 0) return null;
   try {
     const existingGroupId = await getAgentGroupId();
     if (existingGroupId !== null) {
-      await chrome.tabs.group({ groupId: existingGroupId, tabIds });
-      return existingGroupId;
+      const added = await chrome.tabs.group({ groupId: existingGroupId, tabIds }).then(
+        () => true,
+        () => false
+      );
+      if (added) return existingGroupId;
+      // The group was closed a moment ago: start a new one
+      agentGroupId = null;
     }
     const newGroupId = await chrome.tabs.group({ tabIds });
     await chrome.tabGroups.update(newGroupId, {
@@ -733,9 +745,11 @@ async function ensureContentScripts(tabId) {
         chrome.scripting.executeScript({
           target: { tabId, frameIds: [0] },
           files: ["content/overlay.js", "content/dom_engine.js"],
+          // Without this Chrome waits until the page has finished loading, which on a slow connection takes too long
+          injectImmediately: true,
         }),
         3000,
-        "Content script inject timed out"
+        "The page has not started to load yet (slow internet or site). Use the wait action, then try again"
       );
       injectedTabs.add(tabId);
     }
@@ -825,6 +839,7 @@ async function ensureFrameDomEngine(tabId, frameId) {
         chrome.scripting.executeScript({
           target: { tabId, frameIds: [frameId] },
           files: ["content/dom_engine.js"],
+          injectImmediately: true,
         }),
         2500,
         "frame inject"
@@ -2958,8 +2973,8 @@ async function runComputerAction(
     hideOverlay = true,
     text,
     modifiers = [],
-    scrollDirection = "down",
-    scrollAmount = 5,
+    scrollDirection = params.direction || "down",
+    scrollAmount = params.amount || 5,
     duration = 1,
     repeat = 1,
     state = "visible",
@@ -3218,22 +3233,35 @@ async function runComputerAction(
     );
 
     const hasCdp = await ensureDebugger(tabId);
-    if (hasCdp) {
-      await cdpSend(tabId, "Input.dispatchMouseEvent", {
-        type: "mouseWheel",
-        x: sx,
-        y: sy,
-        deltaX: dx,
-        deltaY: dy,
+    if (vp?.hidden || !hasCdp) {
+      // Chrome does not handle mouse wheel events in a tab that is not on screen, so scroll in the page itself
+      const res = await sendTabMessage(tabId, {
+        type: "DOM_FALLBACK_ACTION",
+        action: "scroll",
+        coordinate: [sx, sy],
+        scrollDirection,
+        scrollAmount,
       });
-      return { ok: true, tabId, direction: scrollDirection, deltaX: dx, deltaY: dy };
+      if (!res || res.error) throw new Error(res?.error || "Could not scroll the page.");
+      if (hasCdp && res.moved) {
+        // Drawing one frame lets the page notice the scroll (scroll events, content that loads when it comes into view)
+        await cdpSend(
+          tabId,
+          "Page.captureScreenshot",
+          { format: "jpeg", quality: 1, clip: { x: 0, y: 0, width: 1, height: 1, scale: 1 } },
+          1500
+        ).catch(() => {});
+      }
+      return { ...res, tabId, direction: scrollDirection, deltaX: dx, deltaY: dy };
     }
-    return await sendTabMessage(tabId, {
-      type: "DOM_FALLBACK_ACTION",
-      action: "scroll",
-      scrollDirection,
-      scrollAmount,
+    await cdpSend(tabId, "Input.dispatchMouseEvent", {
+      type: "mouseWheel",
+      x: sx,
+      y: sy,
+      deltaX: dx,
+      deltaY: dy,
     });
+    return { ok: true, tabId, direction: scrollDirection, deltaX: dx, deltaY: dy };
   }
 
   if (action === "type") {

@@ -1789,6 +1789,53 @@
     return { ok: results.every((r) => r.ok !== false), results };
   }
 
+  // Scrolls whatever a mouse wheel at (x, y) would scroll: the innermost box that can still move, else the page.
+  function scrollAtPoint(x, y, dx, dy) {
+    let doc = document;
+    let el = doc.elementFromPoint(x, y);
+    for (let i = 0; el && i < 20; i++) {
+      let inner = null;
+      if (el.tagName === "IFRAME") {
+        try {
+          inner = el.contentDocument;
+        } catch {
+          // cross-origin
+        }
+        if (!inner) break;
+        const r = el.getBoundingClientRect();
+        x -= r.left;
+        y -= r.top;
+        doc = inner;
+      } else {
+        inner = el.shadowRoot;
+      }
+      const next = inner?.elementFromPoint(x, y);
+      if (!next || next === el) break;
+      el = next;
+    }
+    const tryScroll = (box) => {
+      const before = [box.scrollLeft, box.scrollTop];
+      box.scrollBy({ left: dx, top: dy, behavior: "instant" });
+      return box.scrollLeft !== before[0] || box.scrollTop !== before[1];
+    };
+    for (let i = 0; i < 300; i++) {
+      while (el && el !== doc.body && el !== doc.documentElement) {
+        const style = doc.defaultView.getComputedStyle(el);
+        const canScroll = dy
+          ? el.scrollHeight > el.clientHeight && /auto|scroll|overlay/.test(style.overflowY)
+          : el.scrollWidth > el.clientWidth && /auto|scroll|overlay/.test(style.overflowX);
+        if (canScroll && tryScroll(el)) return true;
+        el = el.parentElement || el.getRootNode()?.host || null;
+      }
+      if (doc.scrollingElement && tryScroll(doc.scrollingElement)) return true;
+      if (doc.body && doc.body !== doc.scrollingElement && tryScroll(doc.body)) return true;
+      if (doc === document) return false;
+      el = doc.defaultView.frameElement;
+      doc = el.ownerDocument;
+    }
+    return false;
+  }
+
   async function domFallbackAction(msg) {
     const { action, ref, selector, query, coordinate, text, scrollDirection, scrollAmount = 5 } = msg;
 
@@ -1796,8 +1843,10 @@
       const px = (Number(scrollAmount) || 5) * 120;
       const dx = scrollDirection === "left" ? -px : scrollDirection === "right" ? px : 0;
       const dy = scrollDirection === "up" ? -px : scrollDirection === "down" ? px : 0;
-      window.scrollBy({ left: dx, top: dy, behavior: "instant" });
-      return { ok: true, scrollX: window.scrollX, scrollY: window.scrollY };
+      const px0 = coordinate?.[0] ?? Math.round(window.innerWidth / 2);
+      const py0 = coordinate?.[1] ?? Math.round(window.innerHeight / 2);
+      const moved = scrollAtPoint(px0, py0, dx, dy);
+      return { ok: true, moved, scrollX: Math.round(window.scrollX), scrollY: Math.round(window.scrollY) };
     }
 
     if (action === "scroll_to" && (ref || selector || query)) {
@@ -2073,6 +2122,7 @@
       sendResponse({
         width: window.innerWidth,
         height: window.innerHeight,
+        hidden: document.visibilityState === "hidden",
         devicePixelRatio: window.devicePixelRatio || 1,
         url: window.location.href,
         title: document.title,
