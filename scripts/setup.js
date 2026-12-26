@@ -94,8 +94,8 @@ console.log(`
 
  4. Then run:  node scripts/doctor.js
 
- PART 2, for AIs that run in the cloud (claude.ai, Gemini, phone):
-   node scripts/remote.js tailscale     (steps in AGENTS.md, Part 2)
+ 5. Go on with PART 2 in AGENTS.md: remote access with Tailscale, for cloud
+    AIs and the phone. Skip it only if the user wants this computer only.
 
  Other AI apps (MCP server command):
    Claude Code:  claude mcp add --scope user my-chrome -- node "${MCP_ENTRY}"

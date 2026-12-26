@@ -4,25 +4,19 @@ Let your AI use **your own Chrome**, with the accounts you are already logged in
 
 ## Install: give your AI this message
 
-**Only for AI apps on this computer** (Antigravity, Claude Code, Codex, Cursor):
-
-```
-Set this up on my computer: https://github.com/anasakbarai/my-chrome
-Follow Part 1 of AGENTS.md in that repository to the end.
-```
-
-**Also for cloud AIs** (claude.ai, Gemini, your phone), through a private Tailscale link:
-
 ```
 Set this up on my computer: https://github.com/anasakbarai/my-chrome
 Follow AGENTS.md in that repository to the end: Part 1 (this computer) and Part 2 (remote access with Tailscale).
+Don't ask me setup questions, the answers are in that file.
 When you need me to click or sign in, tell me what to do, wait for me, then continue.
 ```
 
-Your AI does the setup. A few things only you can do:
+This sets up the AI apps on this computer, and also cloud AIs (claude.ai, Gemini, your phone) through a private Tailscale link. Don't want remote access? Add this line: `Local only, skip Part 2.`
+
+Your AI does the setup, including installing Node.js, Git and Tailscale if they are missing. A few things only you can do:
 
 1. In Chrome, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `extension` folder your AI shows you.
-2. For remote access: sign in to Tailscale, allow Funnel when it asks, then copy the link from the My Chrome popup into your cloud AI's connector settings.
+2. Sign in to Tailscale (free), allow Funnel when it asks, then copy the link from the My Chrome popup into your cloud AI's connector settings.
 
 > **AI agents:** follow [AGENTS.md](AGENTS.md) step by step.
 
@@ -49,7 +43,7 @@ Load the `extension` folder in Chrome as described above, then check everything 
 ## Read this before you use it
 
 - **Your AI gets the same access you have.** It can read and click in every site you are logged in to. Use it only with an AI app you trust, and switch it off in the popup when you don't need it.
-- **By default it works on this computer only.** Remote access is off until you choose Tailscale, Cloudflare or Serveo in the popup.
+- **The AI setup above also turns on remote access** through Tailscale, unless you say local only. Turn it off any time in the popup or with `node scripts/remote.js local`. Installing by hand leaves it off.
 - **Treat the remote link like a password.** Whoever has it controls your Chrome. Screenshot links open without a password for about 30 minutes, so don't share those either.
 - Web pages can contain text that tries to trick an AI. Keep an eye on what it does on important accounts.
 

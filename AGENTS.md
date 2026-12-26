@@ -2,12 +2,12 @@
 
 You are here because a user gave you this repository's link and wants **My Chrome** installed. It lets an AI app control the user's own, logged-in Chrome on Windows through MCP.
 
-There are two parts:
+Do both parts, in this order:
 
 | Part | What it is for | Who can use Chrome afterwards |
 | --- | --- | --- |
-| **1. This computer** | Always | AI apps installed on this computer: Antigravity, Claude Code, Codex, Cursor |
-| **2. Remote access** | If the user wants it | Also AIs that run in the cloud: claude.ai, Gemini, ChatGPT, or a phone |
+| **1. This computer** | The basic setup | AI apps installed on this computer: Antigravity, Claude Code, Codex, Cursor |
+| **2. Remote access** | A private Tailscale link | Also AIs that run in the cloud: claude.ai, Gemini, ChatGPT, or a phone |
 
 **Do not stop halfway.** Some steps need the user (a click in Chrome, a sign-in). At each of those, tell the user exactly what to do, wait for their answer, then go on with the next step. You are finished only when the checklist at the end is complete.
 
@@ -17,18 +17,37 @@ Tell the user, in their language, what will happen:
 
 - The AI app you connect will be able to read and click in every site they are logged in to.
 - Setup adds: a small bridge program that starts with Windows, a Native Messaging entry for Chrome, Edge and Brave (`HKCU`), a settings folder `~/.gemini/agy-chrome-bridge`, and, if they use Gemini / Antigravity, an MCP entry, a skill and a rule in `~/.gemini/config`.
+- It installs Node.js, Git and Tailscale if they are missing, and accepts their standard installer terms.
+- It turns on remote access through Tailscale, so cloud AIs and their phone can use this Chrome too. Whoever has that private link controls their logged-in Chrome, so it must be kept secret like a password.
+- If they want it on this computer only, they can say "local only" at any time. Then skip Part 2, or turn it off with `node scripts/remote.js local` if it is already on.
 
-Then ask this one question, unless their message already answers it:
+Then start right away. **Do not ask setup questions.** The user may not know the answers, so they are already decided:
 
-> Should only the AI apps on this computer use your Chrome (Part 1), or also cloud AIs such as claude.ai and Gemini, or your phone (Part 1 and Part 2)? For Part 2 your Chrome gets a private internet link. Whoever has that link controls your logged-in Chrome, so it must be kept secret like a password.
+| Question | Answer |
+| --- | --- |
+| This computer only, or remote access too? | Both: Part 1, then Part 2. Skip Part 2 only if the user said they want this computer only |
+| Which service for remote access? | Tailscale |
+| May I install Node.js, Git or Tailscale? | Yes, if missing, with the commands in this guide |
+| Which folder? | `$HOME\my-chrome` |
+| Which AI app on this computer? | The one you are running in |
+| Start with Windows? | Yes |
+| Which cloud AI gets the link? | The one the user already uses. If you don't know, give the claude.ai steps |
 
-Do Part 2 only if they say yes to it.
+Stop for the user only when they must do something themselves: load the extension, accept a Windows permission window, sign in to Tailscale, allow Funnel, copy the link, restart the app. Give one action at a time in simple words, and say exactly where to click. If your own app shows a permission prompt, that is for the user to answer.
 
 ## Part 1: this computer (Windows)
 
 Run these in PowerShell. Use `node scripts/...` as written: `npm run ...` is blocked by default on many new Windows computers.
 
-1. Check the tools: `node -v` must be 18 or newer, and `git --version` must work. If one is missing, ask before installing it (`winget install --id OpenJS.NodeJS.LTS -e`, `winget install --id Git.Git -e`), then open a new terminal.
+1. Check the tools: `node -v` must be 18 or newer, and `git --version` must work. Install only what is missing:
+   ```powershell
+   winget install --id OpenJS.NodeJS.LTS -e --accept-source-agreements --accept-package-agreements
+   winget install --id Git.Git -e --accept-source-agreements --accept-package-agreements
+   ```
+   Then open a new terminal, or load the new programs into this one:
+   ```powershell
+   $env:Path += ";" + [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
+   ```
 2. Clone into a **permanent** folder. Chrome ties the extension to its path, so it must not be moved later.
    ```powershell
    git clone https://github.com/anasakbarai/my-chrome.git "$HOME\my-chrome"
@@ -53,18 +72,18 @@ Run these in PowerShell. Use `node scripts/...` as written: `npm run ...` is blo
    node scripts/doctor.js
    ```
 
-If the user chose Part 2, go on with it now, before anyone restarts the AI app.
+Now go straight on with Part 2, before anyone restarts the AI app. Skip it only if the user said they want this computer only.
 
 ## Part 2: remote access with Tailscale
 
 Tailscale gives this computer a permanent private address. It is free for personal use. Each computer gets its own link.
 
-1. **Install Tailscale**, after asking the user. Windows may show a permission window that they must accept.
+1. **Install Tailscale**, if it is not there yet. Tell the user that Windows may show a permission window, and that they should press Yes if it names Tailscale.
    ```powershell
-   winget install --id Tailscale.Tailscale -e
+   winget install --id Tailscale.Tailscale -e --accept-source-agreements --accept-package-agreements
    ```
    No winget? The user can install it from https://tailscale.com/download.
-2. **Ask the user to sign in**, and wait: click the Tailscale icon near the clock (it may be behind the small arrow), choose **Log in**, and finish in the browser. Check it. This must list the computer and not say "Logged out":
+2. **Ask the user to sign in**, and wait: click the Tailscale icon near the clock (it may be behind the small arrow), choose **Log in**, and finish in the browser. No account yet? Signing in with Google or Microsoft creates a free one. Check it. This must list the computer and not say "Logged out":
    ```powershell
    & "$env:ProgramFiles\Tailscale\tailscale.exe" status
    ```
@@ -82,14 +101,14 @@ Tailscale gives this computer a permanent private address. It is free for person
 
 Good to know: the computer must be on, awake and signed in to Windows, with Chrome open and a stable internet connection. Ask the user to keep a laptop on its charger and set Windows Settings, System, Power, **Sleep** to **Never** while plugged in; a sleeping computer cannot be reached. Remote access comes back by itself after a restart. Turn it off with `node scripts/remote.js local`.
 
-Without a Tailscale account, there is a temporary address that changes at every start: `winget install --id Cloudflare.cloudflared -e`, open a new terminal, then `node scripts/remote.js cloudflare`.
+If the user cannot or does not want to use Tailscale, Part 1 keeps working without it. There is also a temporary address that changes at every start: `winget install --id Cloudflare.cloudflared -e`, open a new terminal, then `node scripts/remote.js cloudflare`.
 
 ## Finish: tell the user how each point went
 
 - [ ] `node scripts/doctor.js` ends with **Everything is ready.**
 - [ ] The user restarted their AI app, so it picks up the new tools
 - [ ] Test on this computer: `tabs_create({ "url": "https://example.com" })` opens the page
-- [ ] Part 2 only: the user asked their cloud AI to open example.com with My Chrome, and it opened on this computer
+- [ ] Unless the user wanted this computer only: the user asked their cloud AI to open example.com with My Chrome, and it opened on this computer
 - [ ] The user knows the popup switch turns everything off, and that the link is secret
 
 ## Using the tools fast

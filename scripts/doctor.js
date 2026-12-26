@@ -70,7 +70,7 @@ if (health) {
   } else if (remote.status === "error" || remote.status === "starting") {
     bad(`Remote access through ${remote.provider} is not working: ${remote.error || "still starting"}`, `Fix that, then: node scripts/remote.js ${remote.provider}   (or turn it off: node scripts/remote.js local)`);
   } else {
-    ok("Remote access is off (this computer only). To use cloud AIs, see Part 2 in AGENTS.md");
+    info("Remote access is off. During setup, go on with Part 2 in AGENTS.md, unless the user wants this computer only");
   }
 }
 
